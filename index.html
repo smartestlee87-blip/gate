@@ -6,7 +6,7 @@ h1{font-size:21px;background:#17375e;color:#fff;margin:0;padding:16px 18px;borde
 button{display:block;width:100%;font:inherit;font-weight:700;min-height:54px;border:0;border-radius:10px;background:#17375e;color:#fff;margin-top:12px}button.v{background:#1f7a86}button.d{background:#fff;color:#b3261e;border:2px solid #b3261e}input,select{display:block;width:100%;font:inherit;min-height:48px;border:1px solid #9fb0bd;border-radius:8px;padding:8px 10px;margin-top:8px}.p{border-top:1px solid #c9d3dc;margin-top:16px;padding-top:12px}button:disabled{opacity:.5}#m{font-weight:700}.e{color:#b3261e}
 </style></head><body><main><h1>한맥국어 학생 관리 · 지문 확인</h1><section id="s"></section><section id="w" hidden></section><p id="m" role="status"></p></main>
 <script>
-// 학생 정보가 없는 화면. 지문은 휴대폰 안에서만 확인되고, 여기서는 '확인했다'는 서명만 문지기 프로그램으로 보낸다.
+// 학생 정보가 없는 화면. 지문은 기기 안에서만 확인되고, 여기서는 '확인했다'는 서명만 문지기 프로그램으로 보낸다.
 const API = 'https://script.google.com/macros/s/AKfycbzItlthDT3gC6bT6Z5P_Cqkptg8nPTbr24PCzOUTR6QOFZmlq8eim2yLz8FZb3MQTu0sg/exec', $ = i => document.getElementById(i), S = $('s');
 const enc = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), dec = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), raw = s => new TextEncoder().encode(s);
 const say = (t, e) => { $('m').textContent = t; $('m').className = e ? 'e' : ''; };
@@ -15,32 +15,35 @@ const btn = (t, c, f) => { const b = document.createElement('button'); b.textCon
 async function call(q) { let r; try { r = await (await fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(q) })).json(); } catch (e) { throw Error('연결되지 않았습니다. 잠시 뒤 다시 해 주세요.'); } if (!r.ok) throw Error(r.m); return r.v; }
 const box = (type, ph, v) => { const e = document.createElement('input'); e.type = type; e.placeholder = ph; e.setAttribute('aria-label', ph); e.value = v || ''; S.append(e); return e; };
 const pick = v => { const e = document.createElement('select'); e.setAttribute('aria-label', '권한'); [['view', '보기만'], ['edit', '보고 고치기']].forEach(([k, t]) => e.add(new Option(t, k, false, k === v))); S.append(e); return e; };
-// 이 휴대폰 안에만 있고 꺼낼 수 없는 열쇠. 암호는 이 휴대폰에서만 쓸 수 있게 한다
+// 이 기기 안에만 있고 꺼낼 수 없는 열쇠. 등록한 기기에서만 쓸 수 있게 한다
 const store = (mode, f) => new Promise((ok, bad) => { const o = indexedDB.open('gate', 1); o.onupgradeneeded = () => o.result.createObjectStore('k'); o.onerror = () => bad(o.error); o.onsuccess = () => { const t = o.result.transaction('k', mode), r = f(t.objectStore('k')); t.oncomplete = () => { o.result.close(); ok(r.result); }; t.onerror = () => bad(t.error); }; });
 const phoneKey = () => store('readonly', k => k.get('phone')).catch(() => null);
 async function mark(text) { const k = await phoneKey(); return k ? enc(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, k.privateKey, raw(text))) : ''; }
 const stretch = async (word, salt) => enc(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 600000 }, await crypto.subtle.importKey('raw', raw(word.normalize('NFC')), 'PBKDF2', false, ['deriveBits']), 256));
 const where = (() => { const u = navigator.userAgent; return (/Android/.test(u) ? '안드로이드' : /iPhone|iPad/.test(u) ? '아이폰' : '컴퓨터') + ' ' + (/KAKAOTALK/i.test(u) ? '카카오톡' : /NAVER/i.test(u) ? '네이버' : /; wv\)|Instagram|FBAN|FBAV/.test(u) ? '앱 안 화면' : /SamsungBrowser/.test(u) ? '삼성 인터넷' : /Edg/.test(u) ? '엣지' : /Chrome|CriOS/.test(u) ? '크롬' : /Safari/.test(u) ? '사파리' : '브라우저'); })();
+const pc = where.startsWith('컴퓨터'), ME = pc ? '노트북' : '휴대폰';
 const inApp = /카카오톡|네이버|앱 안 화면/.test(where);
 async function makeKey() { const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']); await store('readwrite', s => s.put(k, 'phone')); if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); return k; }
 const ready = (act, id, d) => call({ f: 'start', act, id, d });
+let newKid = '';
+const myKid = () => store('readonly', k => k.get('kid')).catch(() => null);
 async function finger(act, s) {   // 서버 준비(s)를 마친 뒤 부른다. 단추를 누르자마자 지문 창이 뜨게
-  const challenge = raw(s.c), t0 = Date.now(); let q;
+  const mine = act === 'reg' ? '' : await myKid(), challenge = raw(s.c), t0 = Date.now(); let q;
   try {
     if (act === 'reg') {
-      const c = await navigator.credentials.create({ publicKey: { challenge, rp: { id: location.hostname, name: '한맥국어 학생 관리' }, user: { id: raw('teacher'), name: '선생님', displayName: '선생님' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }], excludeCredentials: [], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'required', requireResidentKey: true }, attestation: 'none', timeout: 120000 } }), r = c.response, k = await phoneKey() || await makeKey();
+      const c = await navigator.credentials.create({ publicKey: { challenge, rp: { id: location.hostname, name: '한맥국어 학생 관리' }, user: { id: raw('teacher'), name: '선생님', displayName: '선생님' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }], excludeCredentials: [], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: pc ? 'discouraged' : 'required', requireResidentKey: !pc }, hints: ['client-device'], attestation: 'none', timeout: 120000 } }), r = c.response, k = await phoneKey() || await makeKey(); newKid = c.id;
       q = { kid: c.id, pub: enc(r.getPublicKey()), auth: enc(r.getAuthenticatorData()), client: enc(r.clientDataJSON), dev: enc(await crypto.subtle.exportKey('spki', k.publicKey)), dsig: await mark(s.c + '|reg') };
     } else {
-      const c = await navigator.credentials.get({ publicKey: { challenge, rpId: location.hostname, allowCredentials: s.keys.map(k => ({ type: 'public-key', id: dec(k), transports: ['internal'] })), userVerification: 'required', timeout: 120000 } }), r = c.response;
+      const c = await navigator.credentials.get({ publicKey: { challenge, rpId: location.hostname, allowCredentials: s.keys.filter(k => !mine || k === mine || !s.keys.includes(mine)).map(k => ({ type: 'public-key', id: dec(k), transports: ['internal'] })), userVerification: 'required', timeout: 120000 } }), r = c.response;
       q = { kid: c.id, auth: enc(r.authenticatorData), client: enc(r.clientDataJSON), sig: enc(r.signature), dsig: await mark(s.c + '|finger') };
     }
   } catch (e) {
     const ms = Date.now() - t0, quick = ms < 1500, hint = quick ? '지문 창이 뜨지 않았습니다.' : '지문 확인이 안 되었습니다.';
-    if (act === 'reg') throw Error((e.name === 'NotAllowedError' ? '지문 등록이 끝나지 않았습니다. 다시 눌러 주세요.' : '이 화면에서는 지문을 등록할 수 없습니다. 휴대폰의 크롬으로 열어 주세요.') + ' (' + where + ')');
+    if (act === 'reg') throw Error((e.name === 'NotAllowedError' ? '지문 등록이 끝나지 않았습니다. 다시 눌러 주세요.' : '이 화면에서는 지문을 등록할 수 없습니다. 크롬으로 열어 주세요.') + ' (' + where + ')');
     const n = (await call({ f: 'fail', c: s.c, dsig: await mark(s.c + '|fail'), why: where + ' ' + e.name + ' ' + ms })).n, can = !!s.salt && !['setpw', 'rekey'].includes(act);
     throw Object.assign(Error(hint + ' (' + n + '/5, ' + where + ') ' + (can && n >= 5 ? '아래에서 암호로 확인할 수 있습니다.' : '다시 눌러 주세요.')), { word: can && n >= 5, again: true });
   }
-  return call({ f: 'finish', c: s.c, ...q });
+  const v = await call({ f: 'finish', c: s.c, ...q }); if (act === 'reg') await store('readwrite', k => k.put(newKid, 'kid')); return v;
 }
 const lock = on => document.querySelectorAll('button').forEach(b => b.disabled = on);
 async function run(act, id, done, d) {
@@ -57,7 +60,7 @@ function word(act, id, done, d) {   // 지문이 다섯 번 실패했을 때만 
 const clear = () => { S.textContent = ''; $('w').hidden = true; };
 function home() {
   clear(); line('허가받은 사람의 명단을 보고 고칠 수 있습니다.'); btn('지문 대고 명단 보기', '', () => run('list', '', roll));
-  const p = line('이 휴대폰 설정'); p.className = 'p'; btn('비상용 암호 정하기·바꾸기', 'v', newWord); btn('이 휴대폰의 지문 다시 등록하기', 'v', () => run('rekey', '', v => { clear(); line('이제 새로 쓸 지문을 등록합니다.'); btn('새 지문 등록하기', '', () => run('reg', v.code, test)); }));
+  const p = line('이 ' + ME + ' 설정'); p.className = 'p'; btn('비상용 암호 정하기·바꾸기', 'v', newWord); btn('이 ' + ME + '의 지문 다시 등록하기', 'v', () => run('rekey', '', v => { clear(); line('이제 새로 쓸 지문을 등록합니다.'); btn('새 지문 등록하기', '', () => run('reg', v.code, test)); }));
 }
 function roll(v) {
   clear(); line(v.L.length ? '허가받은 사람 ' + v.L.length + '명' : '허가받은 사람이 없습니다.');
@@ -70,7 +73,7 @@ function edit(x) {
   btn('지문 대고 저장하기', '', () => run('set', '', home, { e: e.value, n: n.value, a: a.value })); btn('처음으로', 'v', () => { say(''); home(); });
 }
 function newWord() {
-  clear(); say(''); line('지문이 다섯 번 실패했을 때만, 이 휴대폰에서만 쓰는 암호입니다. 여덟 글자 이상, 글자와 숫자를 섞어 주세요. 다른 곳에서 쓰는 암호는 쓰지 마세요.');
+  clear(); say(''); line('지문이 다섯 번 실패했을 때만, 등록한 기기에서만 쓰는 암호입니다. 여덟 글자 이상, 글자와 숫자를 섞어 주세요. 다른 곳에서 쓰는 암호는 쓰지 마세요.');
   const a = box('password', '새 암호'), b = box('password', '한 번 더'); a.autocomplete = b.autocomplete = 'off';
   btn('다음', '', async () => {
     if (a.value.length < 8 || !/\d/.test(a.value) || !/[^\d\s]/.test(a.value)) return say('여덟 글자 이상, 글자와 숫자를 섞어 주세요.', true); if (a.value !== b.value) return say('두 암호가 서로 다릅니다.', true);
@@ -85,8 +88,9 @@ function test() { clear(); line('마지막으로, 등록한 지문이 잘 되는
   const [k, id] = location.hash.slice(1).split('=');
   if (!window.PublicKeyCredential) return say('이 화면에서는 지문을 쓸 수 없습니다. 크롬이나 사파리로 열어 주세요.', true);
   if (inApp) return say('지금은 ' + where + ' 화면입니다. 오른쪽 위 메뉴에서 다른 브라우저로 열기를 눌러 크롬으로 열어 주세요.', true);
-  if (k !== 'r' && !(await phoneKey())) { line('이 기기나 브라우저는 등록되어 있지 않습니다. (' + where + ')'); line('지문은 선생님이 등록한 휴대폰 한 대에서만 쓸 수 있습니다. 등록할 때 쓴 휴대폰에서, 그때와 같은 브라우저로 열어 주세요.'); return; }
-  if (k === 'r') { line('이 휴대폰의 지문을 선생님 것으로 등록합니다.'); btn('지문 등록하기', '', () => run('reg', id, () => { history.replaceState(null, '', location.pathname); test(); })); }
+  if (k !== 'r' && k !== 'p' && !(await phoneKey())) { line('이 기기나 브라우저는 등록되어 있지 않습니다. (' + where + ')'); line('지문은 선생님이 등록한 휴대폰 한 대와 노트북 한 대에서만 쓸 수 있습니다. 등록한 기기에서, 등록할 때와 같은 브라우저로 열어 주세요.'); return; }
+  if ((k === 'p' && !pc) || (k === 'r' && pc)) return say(k === 'p' ? '노트북용 등록 주소입니다. 노트북에서 열어 주세요.' : '휴대폰용 등록 주소입니다. 휴대폰에서 열어 주세요.', true);
+  if (k === 'r' || k === 'p') { line('이 ' + ME + '의 지문을 선생님 것으로 등록합니다.'); if (pc) line('윈도우 보안 창이 뜨면 지문을 대 주세요. 저장할 곳을 물으면 이 장치나 윈도우 헬로를 고릅니다.'); btn('지문 등록하기', '', () => run('reg', id, () => { history.replaceState(null, '', location.pathname); test(); })); }
   else if (k === 'a') {
     try { say('불러오는 중입니다…'); const r = await call({ f: 'start', act: 'show', id }); say(''); line('접속 허가를 요청한 사람입니다.'); line('이름: ' + r.n); line('지메일: ' + r.e); line('적은 말: ' + r.w); line('요청한 때: ' + r.t);
       btn('보기만 허가', '', () => run('view', id, clear)); btn('보고 고치기까지 허가', 'v', () => run('edit', id, clear)); btn('거절', 'd', () => run('deny', id, clear)); }
